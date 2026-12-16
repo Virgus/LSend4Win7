@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -199,6 +200,40 @@ func TestStatusCodeOfPlainError(t *testing.T) {
 	}
 }
 
+// unrelatedCA returns a certificate pool holding a CA that has nothing to do
+// with the client, to stand in for the CA list some LocalSend servers send.
+func unrelatedCA(t *testing.T) *x509.CertPool {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := x509.Certificate{
+		SerialNumber:          big.NewInt(2),
+		Subject:               pkix.Name{CommonName: "Unrelated CA"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(ca)
+	return pool
+}
+
+// Current LocalSend versions demand a client certificate, so the client must
+// always offer one. That includes servers whose CertificateRequest lists CAs
+// that do not match the client's self-signed identity: the Android app does
+// this, and Go would otherwise send no certificate at all.
 func TestNewPresentsClientCertificate(t *testing.T) {
 	t.Setenv(identity.ConfigDirEnv, t.TempDir())
 	id, err := identity.Load("Sender")
@@ -206,18 +241,40 @@ func TestNewPresentsClientCertificate(t *testing.T) {
 		t.Fatalf("identity.Load: %v", err)
 	}
 
-	// Current LocalSend versions demand a client certificate, so the client
-	// must always offer one.
-	client := New(Options{Identity: id})
-	transport, ok := client.Transport.(*http.Transport)
-	if !ok {
-		t.Fatalf("transport is %T", client.Transport)
+	tests := []struct {
+		name      string
+		clientCAs *x509.CertPool
+	}{
+		{"server lists no CAs", nil},
+		{"server lists an unrelated CA", unrelatedCA(t)},
 	}
-	if len(transport.TLSClientConfig.Certificates) != 1 {
-		t.Error("client does not present a certificate")
-	}
-	if transport.TLSClientConfig.VerifyPeerCertificate == nil {
-		t.Error("peer verification is not wired up")
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var got string
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if len(r.TLS.PeerCertificates) > 0 {
+					got = identity.Fingerprint(r.TLS.PeerCertificates[0].Raw)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			server.TLS = &tls.Config{
+				// Demand a certificate but do not validate it, as LocalSend does.
+				ClientAuth: tls.RequireAnyClientCert,
+				ClientCAs:  test.clientCAs,
+			}
+			server.StartTLS()
+			defer server.Close()
+
+			res, err := New(Options{Identity: id}).Get(server.URL)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			res.Body.Close()
+
+			if got != id.Fingerprint {
+				t.Errorf("server saw client certificate %q, want %q", got, id.Fingerprint)
+			}
+		})
 	}
 }
 

@@ -49,7 +49,16 @@ func New(opts Options) *http.Client {
 		MinVersion: tls.VersionTLS12,
 	}
 	if opts.Identity != nil {
-		tlsCfg.Certificates = []tls.Certificate{opts.Identity.Certificate}
+		// Offer the identity whatever the server asks for. With a plain
+		// Certificates list Go sends a certificate only when its issuer is in
+		// the CA list of the server's CertificateRequest. LocalSend identifies
+		// devices by fingerprint, not by CA, and the Android app sends a list
+		// that never contains our self-signed issuer. Go then sends nothing,
+		// and the server answers "tls: certificate required".
+		cert := opts.Identity.Certificate
+		tlsCfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			return &cert, nil
+		}
 	}
 
 	return &http.Client{
