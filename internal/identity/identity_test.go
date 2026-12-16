@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/zebroc/localsend-cli/internal/testutil"
 )
 
 // referenceCert is the certificate used in the LocalSend reference
@@ -61,13 +63,10 @@ func TestLoadCreatesAndReusesIdentity(t *testing.T) {
 	}
 
 	for _, name := range []string{"cert.pem", "key.pem", "config.json"} {
-		info, err := os.Stat(filepath.Join(dir, name))
-		if err != nil {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("%s was not created: %v", name, err)
 		}
-		if perm := info.Mode().Perm(); perm != 0o600 {
-			t.Errorf("%s has mode %o, want 600", name, perm)
-		}
+		testutil.RequirePrivateMode(t, filepath.Join(dir, name))
 	}
 
 	// A second load must reuse the certificate, otherwise peers would see a new

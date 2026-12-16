@@ -9,6 +9,7 @@ import (
 
 	"github.com/zebroc/localsend-cli/internal/identity"
 	"github.com/zebroc/localsend-cli/internal/proto"
+	"github.com/zebroc/localsend-cli/internal/testutil"
 )
 
 func device(alias, ip, fingerprint string) proto.Device {
@@ -99,13 +100,10 @@ func TestSaveAndReload(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	info, err := os.Stat(filepath.Join(dir, fileName))
-	if err != nil {
+	if _, err := os.Stat(filepath.Join(dir, fileName)); err != nil {
 		t.Fatalf("%s was not written: %v", fileName, err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Errorf("%s has mode %o, want 600", fileName, perm)
-	}
+	testutil.RequirePrivateMode(t, filepath.Join(dir, fileName))
 
 	reloaded := Load()
 	found := reloaded.Lookup("Pixel")

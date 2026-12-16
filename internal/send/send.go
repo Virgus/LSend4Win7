@@ -147,7 +147,7 @@ func (u *uploader) run(ctx context.Context, opts Options, prepared proto.Prepare
 		}
 	}
 
-	workers := min(max(opts.Parallel, 1), len(jobs))
+	workers := minInt(maxInt(opts.Parallel, 1), len(jobs))
 
 	if workers == 1 {
 		for _, j := range jobs {
@@ -170,8 +170,10 @@ func (u *uploader) run(ctx context.Context, opts Options, prepared proto.Prepare
 	uploadCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	for range workers {
-		wg.Go(func() {
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 			for j := range queue {
 				err := u.uploadFile(uploadCtx, j.id, j.token, j.entry)
 				if err != nil {
@@ -181,7 +183,7 @@ func (u *uploader) run(ctx context.Context, opts Options, prepared proto.Prepare
 				}
 				ui.Infof("sent %s (%s)", j.entry.Name, ui.FormatBytes(j.entry.Size))
 			}
-		})
+		}()
 	}
 
 	for _, j := range jobs {
@@ -288,4 +290,19 @@ func describePrepareError(err error) error {
 	default:
 		return err
 	}
+}
+
+// minInt and maxInt stand in for the min and max builtins, which need Go 1.21.
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }

@@ -85,7 +85,7 @@ func (r *Receiver) Save(f proto.File, body io.Reader) (string, error) {
 // O_EXCL on the temporary file claims the name atomically, so two files of the
 // same transfer cannot pick the same target.
 func createTarget(full string) (*os.File, string, error) {
-	for i := range maxCollisions {
+	for i := 0; i < maxCollisions; i++ {
 		candidate := full
 		if i > 0 {
 			candidate = withCount(full, i)
@@ -131,7 +131,7 @@ func sanitizeRelPath(name string) (string, error) {
 	name = strings.ReplaceAll(name, "\\", "/")
 
 	var segments []string
-	for segment := range strings.SplitSeq(name, "/") {
+	for _, segment := range strings.Split(name, "/") {
 		segment = strings.Map(dropControl, segment)
 		segment = strings.TrimSpace(segment)
 

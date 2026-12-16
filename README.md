@@ -12,6 +12,20 @@ One binary does both jobs:
 * **sender** — a one-shot command that pushes files and directories to a device you name
   by its alias.
 
+## Windows 7
+
+This fork is kept at **Go 1.20** (`go 1.20` in `go.mod`, tested with 1.20.14), the last release whose binaries run on Windows 7. Newer toolchains produce executables that refuse to start there. Do not raise the `go` directive, and avoid library features added after 1.20 (`slices`, `maps`, `min`/`max`, `range` over an integer, method patterns in `http.ServeMux`, `t.Context`, `t.Chdir`, ...).
+
+```
+# with Go 1.20.14 installed
+GOOS=windows GOARCH=amd64 go build -o localsend-cli.exe .   # 64-bit
+GOOS=windows GOARCH=386   go build -o localsend-cli.exe .   # 32-bit
+```
+
+On Windows the configuration directory is `%AppData%\localsend-cli`. Windows has no `SO_REUSEPORT`, so the daemon cannot share port 53317 with the official app: quit the app first.
+
+Tests that depend on the platform sit in files with build tags (`*_unix_test.go`, `*_other_test.go`, `*_windows_test.go`, or a `//go:build` line); helpers for both live in `internal/testutil`.
+
 ## Install
 
 ### Homebrew

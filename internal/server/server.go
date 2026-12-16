@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/zebroc/localsend-cli/internal/identity"
@@ -68,7 +67,7 @@ func New(cfg Config) (*Server, error) {
 	// and then silently receive nothing, which is far worse than failing here.
 	listener, err := net.Listen("tcp4", ":"+strconv.Itoa(cfg.Port))
 	if err != nil {
-		if errors.Is(err, syscall.EADDRINUSE) {
+		if isAddrInUse(err) {
 			return nil, fmt.Errorf("port %d is already in use — another LocalSend instance is probably "+
 				"running; pass --port to use a different one: %w", cfg.Port, err)
 		}
@@ -86,11 +85,11 @@ func New(cfg Config) (*Server, error) {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST "+proto.BasePath+"/register", s.handleRegister)
-	mux.HandleFunc("GET "+proto.BasePath+"/info", s.handleInfo)
-	mux.HandleFunc("POST "+proto.BasePath+"/prepare-upload", s.handlePrepareUpload)
-	mux.HandleFunc("POST "+proto.BasePath+"/upload", s.handleUpload)
-	mux.HandleFunc("POST "+proto.BasePath+"/cancel", s.handleCancel)
+	mux.HandleFunc(proto.BasePath+"/register", onlyMethod(http.MethodPost, s.handleRegister))
+	mux.HandleFunc(proto.BasePath+"/info", onlyMethod(http.MethodGet, s.handleInfo))
+	mux.HandleFunc(proto.BasePath+"/prepare-upload", onlyMethod(http.MethodPost, s.handlePrepareUpload))
+	mux.HandleFunc(proto.BasePath+"/upload", onlyMethod(http.MethodPost, s.handleUpload))
+	mux.HandleFunc(proto.BasePath+"/cancel", onlyMethod(http.MethodPost, s.handleCancel))
 
 	s.http = &http.Server{
 		Handler: mux,
@@ -395,4 +394,23 @@ func (g *pinGuard) check(ip, got, want string) pinResult {
 	state.count++
 	state.last = time.Now()
 	return pinWrong
+}
+
+// onlyMethod restricts a handler to one HTTP method. Go 1.22's ServeMux can do
+// this with "POST /path" patterns; Go 1.20, the last release that runs on
+// Windows 7, cannot, so the check lives here. As in newer releases, GET also
+// accepts HEAD, and a wrong method gets 405 with an Allow header.
+func onlyMethod(method string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == method || (method == http.MethodGet && r.Method == http.MethodHead) {
+			next(w, r)
+			return
+		}
+		allow := method
+		if method == http.MethodGet {
+			allow = "GET, HEAD"
+		}
+		w.Header().Set("Allow", allow)
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	}
 }

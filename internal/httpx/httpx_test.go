@@ -157,8 +157,8 @@ func TestPostJSONReportsStatusAndBody(t *testing.T) {
 		t.Errorf("StatusCode = %d, want 401", got)
 	}
 
-	statusErr, ok := errors.AsType[*StatusError](err)
-	if !ok {
+	var statusErr *StatusError
+	if !errors.As(err, &statusErr) {
 		t.Fatalf("error %v is not a *StatusError", err)
 	}
 	if !strings.Contains(statusErr.Body, "PIN") {

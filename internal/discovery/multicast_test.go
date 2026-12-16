@@ -259,13 +259,13 @@ func TestMulticastRoundTrip(t *testing.T) {
 	t.Fatalf("the daemon was not discovered; found %+v", devices)
 }
 
-// serveUntilCleanup runs the server for the duration of the test. t.Context is
-// cancelled just before cleanup, so waiting for the goroutine here guarantees
+// serveUntilCleanup runs the server for the duration of the test. the context is
+// cancelled first during cleanup, so waiting for the goroutine here guarantees
 // it never logs after the test finished.
 func serveUntilCleanup(t *testing.T, srv *server.Server) {
 	t.Helper()
 
-	ctx := t.Context()
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -273,5 +273,8 @@ func serveUntilCleanup(t *testing.T, srv *server.Server) {
 			t.Errorf("Serve: %v", err)
 		}
 	}()
-	t.Cleanup(func() { <-done })
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
 }

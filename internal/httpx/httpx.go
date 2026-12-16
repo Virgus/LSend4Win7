@@ -170,7 +170,8 @@ func StatusErrorFrom(res *http.Response) error {
 
 // StatusCode returns the HTTP status carried by err, or 0.
 func StatusCode(err error) int {
-	if se, ok := errors.AsType[*StatusError](err); ok {
+	var se *StatusError
+	if errors.As(err, &se) {
 		return se.Code
 	}
 	return 0
